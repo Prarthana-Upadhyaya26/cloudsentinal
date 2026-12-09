@@ -59,7 +59,7 @@ helm upgrade --install secure-app deploy/helm/target-app \
 For CI deployment:
 
 1. Enable Kubernetes in Docker Desktop, then confirm `kubectl config get-contexts` lists `docker-desktop` and `kubectl cluster-info` succeeds.
-2. Register a repository self-hosted Actions runner on this machine (Repo Settings -> Actions -> Runners). Ensure the runner process can access Docker, kubectl, and Helm in its PATH.
+2. Register a repository self-hosted Actions runner on this machine (Repo Settings -> Actions -> Runners). Ensure the runner process can access Docker and kubectl; the workflow installs Helm 4.3.3.
 3. Optionally add the GitHub `CS_API_URL` variable and `CS_API_KEY` secret to enable scan uploads.
 4. Push the changes to `main` or dispatch `security-pipeline` with `secure-app` to exercise deployment. `vulnerable-app` should be blocked before deployment. Self-hosted jobs are skipped for pull requests.
 

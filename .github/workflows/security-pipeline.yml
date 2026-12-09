@@ -117,11 +117,13 @@ jobs:
     runs-on: self-hosted   # your machine, with Docker Desktop Kubernetes enabled
     steps:
       - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with: { version: v4.3.3 }
       - name: Build image for local cluster
         run: docker build -t $TARGET:local targets/$TARGET
       - name: Deploy to Docker Desktop Kubernetes
         run: |
           kubectl config use-context docker-desktop
-          helm upgrade --install "$TARGET" deploy/helm/target-app \
+          helm upgrade --install "$TARGET" deploy/helm/target-app --force-conflicts \
             --values "deploy/helm/target-app/values/$TARGET.yaml"
           kubectl rollout status "deployment/$TARGET" --timeout=120s
