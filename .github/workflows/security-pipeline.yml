@@ -1,0 +1,118 @@
+name: security-pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Target app directory under targets/"
+        default: vulnerable-app
+        type: choice
+        options: [vulnerable-app, secure-app]
+
+env:
+  TARGET: ${{ github.event.inputs.target || 'secure-app' }}
+  POLICY: policies/default.yaml
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Semgrep (SAST)
+        run: |
+          mkdir -p reports
+          pip install semgrep
+          semgrep scan --config policies/semgrep/ --json -o reports/semgrep.json targets/$TARGET || true
+
+      - name: Trivy fs (dependencies + secrets)
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: fs
+          scan-ref: targets/${{ env.TARGET }}
+          scanners: vuln,secret
+          format: json
+          output: reports/trivy-fs.json
+          exit-code: "0"
+
+      - name: Build image
+        run: docker build -t $TARGET:${{ github.sha }} targets/$TARGET
+
+      - name: Trivy image (container)
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: ${{ env.TARGET }}:${{ github.sha }}
+          format: json
+          output: reports/trivy-image.json
+          exit-code: "0"
+
+      - name: Trivy config (Dockerfile + Kubernetes)
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: config
+          scan-ref: targets/${{ env.TARGET }}
+          format: json
+          output: reports/trivy-config.json
+          exit-code: "0"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scan-reports
+          path: reports/
+
+  evaluate:
+    needs: scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/download-artifact@v4
+        with: { name: scan-reports, path: reports }
+      - run: pip install ./packages/sentinel-core
+      - name: Policy gate (exit 1 = BLOCK)
+        run: |
+          sentinel evaluate --policy $POLICY --reports reports \
+            --repo ${{ github.repository }} --commit ${{ github.sha }} \
+            --branch ${{ github.ref_name }} --run-id ${{ github.run_id }} \
+            --output reports/result.json
+      - name: Job summary
+        if: always()
+        run: |
+          echo "### CloudSentinel decision" >> $GITHUB_STEP_SUMMARY
+          python -c "import json;d=json.load(open('reports/result.json'))['decision'];print('**'+d['status']+'**', d['counts'])" >> $GITHUB_STEP_SUMMARY || true
+
+  # Runs on a self-hosted runner on your machine so it can reach the local backend.
+  # Remove this job (or leave it) if the backend isn't running; failures never affect the gate.
+  report:
+    needs: scan
+    if: always() && vars.CS_API_URL != ''
+    runs-on: self-hosted
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: scan-reports, path: reports }
+      - run: pip install ./packages/sentinel-core
+      - run: |
+          sentinel upload --policy $POLICY --reports reports \
+            --api ${{ vars.CS_API_URL }} --key ${{ secrets.CS_API_KEY }} \
+            --repo ${{ github.repository }} --commit ${{ github.sha }} \
+            --branch ${{ github.ref_name }} --run-id ${{ github.run_id }}
+
+  # The gate: needs: evaluate means this never runs when the policy blocks.
+  deploy:
+    needs: evaluate
+    runs-on: self-hosted   # your machine, with Docker Desktop Kubernetes enabled
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image for local cluster
+        run: docker build -t $TARGET:local targets/$TARGET
+      - name: Deploy to Docker Desktop Kubernetes
+        run: |
+          kubectl config use-context docker-desktop
+          kubectl apply -f targets/$TARGET/k8s/
+          kubectl rollout status deployment/$TARGET --timeout=120s

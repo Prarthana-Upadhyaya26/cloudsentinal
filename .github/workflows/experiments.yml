@@ -1,0 +1,53 @@
+name: experiments
+
+# Proves the engine works: vulnerable-app must BLOCK with a finding in every
+# category, secure-app must PASS. Results go into docs/test-report.md.
+on:
+  workflow_dispatch:
+
+jobs:
+  experiment:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: vulnerable-app, expect: BLOCK }
+          - { target: secure-app,     expect: PASS }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install semgrep ./packages/sentinel-core
+      - name: Scan
+        run: |
+          mkdir reports
+          semgrep scan --config policies/semgrep/ --json -o reports/semgrep.json targets/${{ matrix.target }} || true
+      - uses: aquasecurity/trivy-action@master
+        with: { scan-type: fs, scan-ref: "targets/${{ matrix.target }}", scanners: "vuln,secret", format: json, output: reports/trivy-fs.json, exit-code: "0" }
+      - run: docker build -t ${{ matrix.target }}:exp targets/${{ matrix.target }}
+      - uses: aquasecurity/trivy-action@master
+        with: { image-ref: "${{ matrix.target }}:exp", format: json, output: reports/trivy-image.json, exit-code: "0" }
+      - uses: aquasecurity/trivy-action@master
+        with: { scan-type: config, scan-ref: "targets/${{ matrix.target }}", format: json, output: reports/trivy-config.json, exit-code: "0" }
+      - name: Assert expected decision
+        run: |
+          set +e
+          sentinel evaluate --policy policies/default.yaml --reports reports --output reports/result.json
+          code=$?
+          want=${{ matrix.expect }}
+          got=$([ $code -eq 1 ] && echo BLOCK || echo PASS)
+          echo "expected=$want got=$got"
+          [ "$want" = "$got" ]
+      - name: Assert every category detected (vulnerable only)
+        if: matrix.expect == 'BLOCK'
+        run: |
+          python - <<'EOF'
+          import json
+          cats = {f["category"] for f in json.load(open("reports/result.json"))["findings"]}
+          need = {"sast", "dependency", "secret", "container", "iac"}
+          assert need <= cats, f"missing categories: {need - cats}"
+          EOF
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "experiment-${{ matrix.target }}", path: reports/ }

@@ -1,0 +1,12 @@
+version: 1
+
+block_on:
+  - { severity: critical }
+  - { severity: high }
+  - { category: secret }
+  - { category: iac, severity: medium }
+
+warn_on:
+  - { severity: medium }
+
+ignore: []

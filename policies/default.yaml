@@ -1,0 +1,21 @@
+version: 1
+
+# Findings matching any block_on rule fail the pipeline (deployment BLOCKED).
+# Fields inside one rule are ANDed.
+block_on:
+  - { severity: critical }                                       # any category
+  - { category: secret }                                         # any secret, any severity
+  - { category: dependency, severity: high, fix_available: true }
+  - { category: container,  severity: high, fix_available: true }
+  - { category: iac, severity: high }
+  - { category: sast, severity: high }
+
+# Reported but do not block.
+warn_on:
+  - { severity: high }
+  - { severity: medium }
+
+# Accepted risks. Every ignore needs a reason and an expiry date;
+# once expired the finding counts again.
+ignore: []
+#  - { rule_id: "CVE-XXXX-YYYY", reason: "accepted risk, no exploit path", expires: "2027-03-01" }
