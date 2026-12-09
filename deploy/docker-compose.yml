@@ -23,6 +23,7 @@ services:
       CS_DATABASE_URL: postgresql+psycopg://cloudsentinel:cloudsentinel@db:5432/cloudsentinel
       CS_ADMIN_TOKEN: dev-admin        # change outside local dev
       CS_CORS_ORIGINS: '["http://localhost:5173","http://localhost:8080"]'
+    command: ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
     depends_on:
       db: { condition: service_healthy }
     ports: ["8000:8000"]

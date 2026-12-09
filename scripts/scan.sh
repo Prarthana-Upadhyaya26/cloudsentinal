@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Usage: scripts/scan.sh vulnerable-app|secure-app
 # Runs Semgrep + Trivy (fs, image, config) on a target and evaluates the policy.
-set -uo pipefail
+set -euo pipefail
 cd "$(dirname "$0")/.."
 
 T="${1:?usage: scripts/scan.sh vulnerable-app|secure-app}"
@@ -16,7 +16,7 @@ PY="${PYTHON:-python3}"
 rm -rf reports && mkdir reports
 
 echo "== Semgrep =="
-semgrep scan --config policies/semgrep/ --metrics=off --json -o reports/semgrep.json "targets/$T" || true
+semgrep scan --config policies/semgrep/ --metrics=off --json -o reports/semgrep.json "targets/$T"
 
 echo "== Trivy fs (dependencies + secrets) =="
 trivy fs --scanners vuln,secret --format json -o reports/trivy-fs.json "targets/$T"
@@ -26,6 +26,10 @@ docker build -t "$T:scan" "targets/$T" && trivy image --format json -o reports/t
 
 echo "== Trivy config (Dockerfile + Kubernetes) =="
 trivy config --format json -o reports/trivy-config.json "targets/$T"
+
+for report in semgrep.json trivy-fs.json trivy-image.json trivy-config.json; do
+  [ -s "reports/$report" ] || { echo "missing or empty scanner report: reports/$report"; exit 1; }
+done
 
 echo "== CloudSentinel policy decision =="
 "$PY" -m sentinel_core.cli evaluate --policy policies/default.yaml --reports reports --output reports/result.json --show-all

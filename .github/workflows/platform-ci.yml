@@ -2,7 +2,15 @@ name: platform-ci
 
 on:
   push:
-    paths: ["packages/**", "policies/**", "apps/**"]
+    paths:
+      - ".github/workflows/**"
+      - "apps/**"
+      - "deploy/helm/**"
+      - "Makefile"
+      - "packages/**"
+      - "policies/**"
+      - "scripts/**"
+      - "targets/**"
   pull_request:
 
 jobs:
@@ -21,6 +29,10 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install ./packages/sentinel-core "./apps/backend[dev]"
+      - name: Validate database migrations
+        run: cd apps/backend && alembic upgrade head && alembic check
+        env:
+          CS_DATABASE_URL: sqlite:////tmp/cloudsentinel-ci.db
       - run: pytest apps/backend -q
   dashboard-build:
     runs-on: ubuntu-latest
@@ -30,3 +42,13 @@ jobs:
         with: { node-version: 22 }
       - run: npm ci && npm run build
         working-directory: apps/dashboard
+  helm-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with: { version: v3.16.4 }
+      - run: |
+          helm lint deploy/helm/target-app
+          helm lint deploy/helm/target-app -f deploy/helm/target-app/values/secure-app.yaml
+          helm lint deploy/helm/target-app -f deploy/helm/target-app/values/vulnerable-app.yaml
