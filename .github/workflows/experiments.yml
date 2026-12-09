@@ -22,7 +22,7 @@ jobs:
       - name: Scan
         run: |
           mkdir reports
-          semgrep scan --config policies/semgrep/ --json -o reports/semgrep.json targets/${{ matrix.target }} || true
+          semgrep scan --config policies/semgrep/ --json -o reports/semgrep.json targets/${{ matrix.target }}
       - uses: aquasecurity/trivy-action@master
         with: { scan-type: fs, scan-ref: "targets/${{ matrix.target }}", scanners: "vuln,secret", format: json, output: reports/trivy-fs.json, exit-code: "0" }
       - run: docker build -t ${{ matrix.target }}:exp targets/${{ matrix.target }}
@@ -30,6 +30,11 @@ jobs:
         with: { image-ref: "${{ matrix.target }}:exp", format: json, output: reports/trivy-image.json, exit-code: "0" }
       - uses: aquasecurity/trivy-action@master
         with: { scan-type: config, scan-ref: "targets/${{ matrix.target }}", format: json, output: reports/trivy-config.json, exit-code: "0" }
+      - name: Verify scanner reports
+        run: |
+          for report in semgrep.json trivy-fs.json trivy-image.json trivy-config.json; do
+            test -s "reports/$report"
+          done
       - name: Assert expected decision
         run: |
           set +e

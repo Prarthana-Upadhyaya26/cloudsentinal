@@ -1,0 +1,16 @@
+image:
+  repository: vulnerable-app
+
+podSecurityContext: null
+
+securityContext:
+  readOnlyRootFilesystem: false
+  privileged: true
+  runAsUser: 0
+  allowPrivilegeEscalation: true
+  capabilities:
+    add:
+      - ALL
+    drop: []
+
+resources: null

@@ -26,7 +26,7 @@ jobs:
         run: |
           mkdir -p reports
           pip install semgrep
-          semgrep scan --config policies/semgrep/ --json -o reports/semgrep.json targets/$TARGET || true
+          semgrep scan --config policies/semgrep/ --json -o reports/semgrep.json targets/$TARGET
 
       - name: Trivy fs (dependencies + secrets)
         uses: aquasecurity/trivy-action@master
@@ -58,10 +58,17 @@ jobs:
           output: reports/trivy-config.json
           exit-code: "0"
 
+      - name: Verify scanner reports
+        run: |
+          for report in semgrep.json trivy-fs.json trivy-image.json trivy-config.json; do
+            test -s "reports/$report"
+          done
+
       - uses: actions/upload-artifact@v4
         with:
           name: scan-reports
           path: reports/
+          if-no-files-found: error
 
   evaluate:
     needs: scan
@@ -89,7 +96,7 @@ jobs:
   # Remove this job (or leave it) if the backend isn't running; failures never affect the gate.
   report:
     needs: scan
-    if: always() && vars.CS_API_URL != ''
+    if: always() && vars.CS_API_URL != '' && github.event_name != 'pull_request'
     runs-on: self-hosted
     continue-on-error: true
     steps:
@@ -106,6 +113,7 @@ jobs:
   # The gate: needs: evaluate means this never runs when the policy blocks.
   deploy:
     needs: evaluate
+    if: github.event_name != 'pull_request'
     runs-on: self-hosted   # your machine, with Docker Desktop Kubernetes enabled
     steps:
       - uses: actions/checkout@v4
@@ -114,5 +122,6 @@ jobs:
       - name: Deploy to Docker Desktop Kubernetes
         run: |
           kubectl config use-context docker-desktop
-          kubectl apply -f targets/$TARGET/k8s/
-          kubectl rollout status deployment/$TARGET --timeout=120s
+          helm upgrade --install "$TARGET" deploy/helm/target-app \
+            --values "deploy/helm/target-app/values/$TARGET.yaml"
+          kubectl rollout status "deployment/$TARGET" --timeout=120s

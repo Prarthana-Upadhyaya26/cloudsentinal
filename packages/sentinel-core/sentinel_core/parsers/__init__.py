@@ -27,11 +27,17 @@ def parse_report(path: Path) -> list[Finding]:
 def parse_reports(directory: Path) -> list[Finding]:
     """Parse every *.json report in a directory (non-recursive)."""
     findings: list[Finding] = []
+    parsed_reports = 0
     for p in sorted(Path(directory).glob("*.json")):
+        data = json.loads(p.read_text())
         try:
-            findings.extend(parse_report(p))
+            parser = detect_parser(data)
         except ValueError:
             continue  # not a scanner report
+        findings.extend(parser.parse(data))
+        parsed_reports += 1
+    if parsed_reports == 0:
+        raise ValueError(f"No recognized scanner JSON reports found in {directory}")
     return findings
 
 

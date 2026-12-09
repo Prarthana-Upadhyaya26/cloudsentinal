@@ -26,7 +26,8 @@ def test_upload_and_query(client, api_key, vulnerable_payload):
 
     scan = client.get(f"/api/v1/scans/{scan_id}").json()
     assert scan["decision"] == "BLOCK"
-    assert scan["critical_count"] == 2 and scan["high_count"] == 4
+    assert scan["critical_count"] == vulnerable_payload["decision"]["counts"]["critical"]
+    assert scan["high_count"] == vulnerable_payload["decision"]["counts"]["high"]
 
     all_f = client.get(f"/api/v1/scans/{scan_id}/findings").json()
     assert {f["category"] for f in all_f} == {"sast", "dependency", "secret", "container", "iac"}
@@ -49,7 +50,8 @@ def test_block_then_fix_compare(client, api_key, vulnerable_payload, clean_paylo
     assert b["decision"] == "PASS"
 
     diff = client.get(f"/api/v1/scans/{a}/compare/{b['scan_id']}").json()
-    assert len(diff["fixed"]) == 8 and diff["new"] == [] and diff["unchanged_count"] == 0
+    assert len(diff["fixed"]) == len(vulnerable_payload["findings"])
+    assert diff["new"] == [] and diff["unchanged_count"] == 0
 
     trend = client.get("/api/v1/stats/trends").json()
     assert [t["decision"] for t in trend] == ["BLOCK", "PASS"]  # oldest first
