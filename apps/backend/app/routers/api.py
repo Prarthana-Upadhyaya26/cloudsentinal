@@ -3,14 +3,29 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sentinel_core.models import ScanResult
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from .. import schemas
 from ..deps import get_db, require_admin, require_repo
-from ..models import ApiKey, Deployment, FindingRow, Repository, Scan
+from ..models import (
+    ApiKey,
+    Deployment,
+    FindingRow,
+    Repository,
+    Scan,
+    TestRun,
+    WorkflowRun,
+)
 from ..security import generate_api_key, hash_key
 from ..services.diff_service import compare_scans
 from ..services.ingest_service import ingest_scan
+from ..services.test_analytics_service import (
+    TestHistoryNotFoundError,
+    build_test_analytics,
+    build_test_history,
+)
+from ..services.test_report_service import TestReportError, ingest_test_run
+from ..services.workflow_service import ingest_workflow_run
 
 router = APIRouter(prefix="/api/v1")
 
@@ -56,6 +71,27 @@ def upload_scan(
     return {"scan_id": scan.id, "decision": scan.decision}
 
 
+@router.post("/workflow-runs", response_model=schemas.WorkflowRunOut)
+def upload_workflow_run(
+    body: schemas.WorkflowRunCreate,
+    repo: Repository = Depends(require_repo),
+    session: Session = Depends(get_db),
+):
+    return ingest_workflow_run(session, repo, body)
+
+
+@router.post("/test-runs", response_model=schemas.TestRunOut)
+def upload_test_run(
+    body: schemas.TestRunCreate,
+    repo: Repository = Depends(require_repo),
+    session: Session = Depends(get_db),
+):
+    try:
+        return ingest_test_run(session, repo, body)
+    except TestReportError as e:
+        raise HTTPException(422, str(e)) from e
+
+
 @router.post("/deployments", response_model=schemas.DeploymentOut, status_code=201)
 def report_deployment(
     body: schemas.DeploymentCreate,
@@ -81,15 +117,104 @@ def list_repositories(session: Session = Depends(get_db)):
         latest = session.scalar(
             select(Scan).where(Scan.repo_id == repo.id).order_by(Scan.started_at.desc(), Scan.id.desc())
         )
+        latest_workflow_run = session.scalar(
+            select(WorkflowRun)
+            .where(WorkflowRun.repo_id == repo.id)
+            .order_by(WorkflowRun.started_at.desc(), WorkflowRun.run_attempt.desc(), WorkflowRun.id.desc())
+        )
         out.append(
             schemas.RepositoryOut(
                 id=repo.id,
                 name=repo.name,
                 created_at=repo.created_at,
                 latest_scan=schemas.ScanOut.model_validate(latest) if latest else None,
+                latest_workflow_run=(
+                    schemas.WorkflowRunOut.model_validate(latest_workflow_run)
+                    if latest_workflow_run
+                    else None
+                ),
             )
         )
     return out
+
+
+@router.get(
+    "/repositories/{repo_id}/workflow-runs",
+    response_model=list[schemas.WorkflowRunOut],
+)
+def repo_workflow_runs(
+    repo_id: int, limit: int = Query(50, le=200), session: Session = Depends(get_db)
+):
+    if session.get(Repository, repo_id) is None:
+        raise HTTPException(404, "repository not found")
+    return session.scalars(
+        select(WorkflowRun)
+        .where(WorkflowRun.repo_id == repo_id)
+        .order_by(
+            WorkflowRun.started_at.desc(),
+            WorkflowRun.run_attempt.desc(),
+            WorkflowRun.id.desc(),
+        )
+        .limit(limit)
+    ).all()
+
+
+@router.get(
+    "/repositories/{repo_id}/test-runs",
+    response_model=list[schemas.TestRunSummaryOut],
+)
+def repo_test_runs(
+    repo_id: int, limit: int = Query(50, le=200), session: Session = Depends(get_db)
+):
+    if session.get(Repository, repo_id) is None:
+        raise HTTPException(404, "repository not found")
+    return session.scalars(
+        select(TestRun)
+        .where(TestRun.repo_id == repo_id)
+        .order_by(TestRun.completed_at.desc(), TestRun.id.desc())
+        .limit(limit)
+    ).all()
+
+
+@router.get(
+    "/repositories/{repo_id}/test-analytics",
+    response_model=schemas.TestAnalyticsOut,
+)
+def repo_test_analytics(repo_id: int, session: Session = Depends(get_db)):
+    repo = session.get(Repository, repo_id)
+    if repo is None:
+        raise HTTPException(404, "repository not found")
+    return build_test_analytics(session, repo)
+
+
+@router.get(
+    "/repositories/{repo_id}/test-history",
+    response_model=schemas.TestHistoryOut,
+)
+def repo_test_history(
+    repo_id: int,
+    test_identity: str = Query(min_length=1),
+    session: Session = Depends(get_db),
+):
+    repo = session.get(Repository, repo_id)
+    if repo is None:
+        raise HTTPException(404, "repository not found")
+    try:
+        return build_test_history(session, repo, test_identity)
+    except TestHistoryNotFoundError as e:
+        raise HTTPException(404, str(e)) from e
+
+
+@router.get("/test-runs/{test_run_id}", response_model=schemas.TestRunOut)
+def get_test_run(test_run_id: int, session: Session = Depends(get_db)):
+    test_run = session.scalar(
+        select(TestRun)
+        .options(selectinload(TestRun.tests))
+        .where(TestRun.id == test_run_id)
+    )
+    if test_run is None:
+        raise HTTPException(404, "test run not found")
+    return test_run
 
 
 @router.get("/repositories/{repo_id}/scans", response_model=list[schemas.ScanOut])

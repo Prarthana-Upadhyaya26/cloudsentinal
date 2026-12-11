@@ -88,5 +88,6 @@ class ScanResult(BaseModel):
     branch: str | None = None
     repo: str | None = None
     workflow_run_id: str | None = None
+    workflow_run_attempt: int | None = None
     findings: list[Finding] = Field(default_factory=list)
     decision: Decision | None = None

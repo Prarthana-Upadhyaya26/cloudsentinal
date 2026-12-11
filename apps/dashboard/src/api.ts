@@ -1,5 +1,14 @@
 import { useEffect, useState } from "react";
-import type { Compare, Finding, Repository, Scan, TrendPoint } from "./types";
+import type {
+  Compare,
+  Finding,
+  Repository,
+  Scan,
+  TestAnalytics,
+  TestHistory,
+  TrendPoint,
+  WorkflowRun,
+} from "./types";
 
 const BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? "http://localhost:8000";
 
@@ -12,6 +21,13 @@ async function get<T>(path: string): Promise<T> {
 export const api = {
   repositories: () => get<Repository[]>("/repositories"),
   repoScans: (repoId: number) => get<Scan[]>(`/repositories/${repoId}/scans`),
+  workflowRuns: (repoId: number) => get<WorkflowRun[]>(`/repositories/${repoId}/workflow-runs`),
+  testAnalytics: (repoId: number) =>
+    get<TestAnalytics>(`/repositories/${repoId}/test-analytics`),
+  testHistory: (repoId: number, testIdentity: string) =>
+    get<TestHistory>(
+      `/repositories/${repoId}/test-history?test_identity=${encodeURIComponent(testIdentity)}`,
+    ),
   scan: (id: number) => get<Scan>(`/scans/${id}`),
   findings: (id: number) => get<Finding[]>(`/scans/${id}/findings`),
   compare: (base: number, head: number) => get<Compare>(`/scans/${base}/compare/${head}`),

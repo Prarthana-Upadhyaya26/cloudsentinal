@@ -19,7 +19,12 @@ env:
 jobs:
   scan:
     runs-on: ubuntu-latest
+    outputs:
+      started_at: ${{ steps.capture-start-time.outputs.started_at }}
     steps:
+      - name: Capture workflow start time
+        id: capture-start-time
+        run: echo "started_at=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
 
       - name: Semgrep (SAST)
@@ -85,6 +90,7 @@ jobs:
           sentinel evaluate --policy $POLICY --reports reports \
             --repo ${{ github.repository }} --commit ${{ github.sha }} \
             --branch ${{ github.ref_name }} --run-id ${{ github.run_id }} \
+            --run-attempt ${{ github.run_attempt }} \
             --output reports/result.json
       - name: Job summary
         if: always()
@@ -111,7 +117,8 @@ jobs:
           arch -x86_64 "$RUNNER_TEMP/cloudsentinel-report-venv/bin/python" -m sentinel_core.cli upload --policy $POLICY --reports reports \
             --api ${{ vars.CS_API_URL }} --key ${{ secrets.CS_API_KEY }} \
             --repo ${{ github.repository }} --commit ${{ github.sha }} \
-            --branch ${{ github.ref_name }} --run-id ${{ github.run_id }}
+            --branch ${{ github.ref_name }} --run-id ${{ github.run_id }} \
+            --run-attempt ${{ github.run_attempt }}
 
   # The gate: needs: evaluate means this never runs when the policy blocks.
   deploy:
@@ -130,3 +137,32 @@ jobs:
           helm upgrade --install "$TARGET" deploy/helm/target-app --force-conflicts \
             --values "deploy/helm/target-app/values/$TARGET.yaml"
           kubectl rollout status "deployment/$TARGET" --timeout=120s
+
+  report-status:
+    needs: [scan, evaluate, report, deploy]
+    if: always() && vars.CS_API_URL != '' && github.event_name != 'pull_request'
+    runs-on: self-hosted
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create isolated x86_64 Python environment
+        run: arch -x86_64 python3 -m venv "$RUNNER_TEMP/cloudsentinel-workflow-venv"
+      - name: Install status reporter
+        run: arch -x86_64 "$RUNNER_TEMP/cloudsentinel-workflow-venv/bin/python" -m pip install ./packages/sentinel-core
+      - name: Upload workflow status
+        env:
+          CS_API_URL: ${{ vars.CS_API_URL }}
+          CS_API_KEY: ${{ secrets.CS_API_KEY }}
+          CS_REPOSITORY: ${{ github.repository }}
+          CS_RUN_ID: ${{ github.run_id }}
+          CS_RUN_ATTEMPT: ${{ github.run_attempt }}
+          CS_WORKFLOW_NAME: ${{ github.workflow }}
+          CS_EVENT_NAME: ${{ github.event_name }}
+          CS_BRANCH: ${{ github.ref_name }}
+          CS_COMMIT_SHA: ${{ github.sha }}
+          CS_SERVER_URL: ${{ github.server_url }}
+          CS_RUN_STARTED_AT: ${{ needs.scan.outputs.started_at }}
+          CS_JOB_SCAN: ${{ needs.scan.result }}
+          CS_JOB_EVALUATE: ${{ needs.evaluate.result }}
+          CS_JOB_DEPLOY: ${{ needs.deploy.result }}
+        run: arch -x86_64 "$RUNNER_TEMP/cloudsentinel-workflow-venv/bin/python" -m sentinel_core.cli upload-workflow

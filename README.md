@@ -44,6 +44,39 @@ The Compose backend applies Alembic migrations before starting. For a non-Docker
 
 Stop the local stack with `docker compose -f deploy/docker-compose.yml down`. Do not expose the development admin token or local database credentials publicly.
 
+## Test-result ingestion
+
+JUnit XML reports can be uploaded separately from security scans and policy decisions. Authenticate `POST /api/v1/test-runs` with the repository's `X-API-Key`; include `run_id`, positive `run_attempt`, timezone-aware `started_at` and `completed_at`, optional `commit_sha` and `branch`, and the report as `junit_xml`:
+
+```bash
+curl -X POST http://localhost:8000/api/v1/test-runs \
+  -H "X-API-Key: $CS_API_KEY" -H "Content-Type: application/json" \
+  -d '{"run_id":"ci-123","run_attempt":1,"started_at":"2026-12-10T10:00:00Z","completed_at":"2026-12-10T10:01:00Z","junit_xml":"<testsuite name=\"unit\"><testcase classname=\"sample.Tests\" name=\"passes\" time=\"0.01\" /></testsuite>"}'
+```
+
+The API returns normalized test cases, and `GET /api/v1/repositories/{repo_id}/test-runs` lists runs while `GET /api/v1/test-runs/{id}` returns their test details.
+
+Uploads are idempotent by repository, run ID, and run attempt: repeating an attempt updates its metadata and replaces its test cases. A later retry should use the same `run_id` with an incremented `run_attempt`. The parser records suite, class, test identity, final status, duration, and failure details; it recognizes JUnit `flakyFailure`, `flakyError`, `rerunFailure`, and `rerunError` markers as test retries. This ingestion path does not alter the security policy gate.
+
+`platform-ci` now writes JUnit reports for the core and backend test jobs, stores them as short-lived artifacts, and uploads one combined report after both jobs finish. The upload is limited to trusted pushes to `main`, uses the same GitHub `CS_API_URL` repository variable and `CS_API_KEY` secret, and runs on a self-hosted runner so `http://localhost:8000` works when the backend runs on that machine. The report job is best-effort; a failed upload never turns a failed test job green. Do not upload each job separately with the same run ID and attempt: the later upload would replace the earlier test cases.
+
+For a manual or another CI system, the CLI can combine reports in one request. `CS_API_KEY` avoids putting the secret on the command line:
+
+```bash
+CS_API_KEY=... sentinel upload-junit \
+  --api https://cloudsentinel.example.com \
+  --report reports/unit.xml --report reports/integration.xml \
+  --run-id "$CI_RUN_ID" --run-attempt "$CI_RUN_ATTEMPT" \
+  --started-at 2026-12-10T10:00:00Z --completed-at 2026-12-10T10:01:00Z \
+  --commit "$CI_COMMIT_SHA" --branch "$CI_BRANCH"
+```
+
+The API limits the combined XML to 5 MB. If a GitHub-hosted uploader is preferred, `CS_API_URL` must be publicly reachable; `localhost` refers to that runner rather than your Mac.
+
+`GET /api/v1/repositories/{repo_id}/test-analytics` calculates explainable baseline signals over the latest 20 distinct run IDs, using only the highest attempt for each ID. It requires five runs before classifying candidates. Flaky candidates need at least two pass/fail transitions or retries in at least two runs. Slowdowns compare the latest result to the median of up to 10 earlier passing observations, require at least five baseline samples, and flag increases of 25% or more. Failure groups match normalized error messages after replacing UUIDs, hexadecimal values, and numbers; a group requires two matching failures. Each signal response includes its method, history window, evidence, and an insufficient-history status where applicable. These are deterministic baseline heuristics, not predictions; seasonal or drift patterns from synthetic demo data are not treated as production rules.
+
+The dashboard's **Test stability analytics** view presents the same run trends, candidates, baselines, normalized failure groups, and evidence for each signal.
+
 ## Kubernetes deploy
 
 The Helm chart deploys either test target to a local cluster using an image already built by the workflow:
@@ -60,7 +93,7 @@ For CI deployment:
 
 1. Enable Kubernetes in Docker Desktop, then confirm `kubectl config get-contexts` lists `docker-desktop` and `kubectl cluster-info` succeeds.
 2. Register a repository self-hosted Actions runner on this machine (Repo Settings -> Actions -> Runners). Ensure the runner process can access Docker and kubectl; the workflow installs Helm 4.3.3.
-3. Optionally add the GitHub `CS_API_URL` variable and `CS_API_KEY` secret to enable scan uploads.
+3. Optionally add the GitHub `CS_API_URL` variable and `CS_API_KEY` secret to enable scan and workflow-status uploads.
 4. Push the changes to `main` or dispatch `security-pipeline` with `secure-app` to exercise deployment. `vulnerable-app` should be blocked before deployment. Self-hosted jobs are skipped for pull requests.
 
 The vulnerable target's Helm values are intentionally insecure and must only be used in an isolated test cluster.
@@ -72,11 +105,11 @@ See [docs/test-report.md](docs/test-report.md) for verified results and [docs/de
 ## Pipeline
 
 `scan` (Semgrep, Trivy fs/image/config) -> `evaluate` (policy gate, exit 1 = BLOCK) -> `deploy` (`needs: evaluate`, self-hosted runner, Helm to Docker Desktop Kubernetes).
-`report` uploads results to the backend and never affects the gate.
+`report` uploads scan results to the backend and never affects the gate. `report-status` separately records scan, evaluate, and deploy job outcomes after the workflow finishes. It is best-effort, uses the self-hosted runner only for trusted push/manual runs, and never affects the security gate. A policy BLOCK remains a scan decision; scanner or deployment errors appear as CI failures.
 
 ## Self-hosted runner (for local Kubernetes deploy)
 
-Repo Settings -> Actions -> Runners -> New self-hosted runner, on the machine running Docker Desktop with Kubernetes enabled. Add repository variable `CS_API_URL` and secret `CS_API_KEY` if you want CI reports uploaded to the local backend.
+Repo Settings -> Actions -> Runners -> New self-hosted runner, on the machine running Docker Desktop with Kubernetes enabled. Add repository variable `CS_API_URL` and secret `CS_API_KEY` if you want scan results and trusted-run workflow statuses uploaded to the local backend. Pull requests do not run the self-hosted reporting jobs.
 
 ## Safety
 

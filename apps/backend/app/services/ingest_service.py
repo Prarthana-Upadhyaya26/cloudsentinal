@@ -26,6 +26,7 @@ def ingest_scan(session: Session, repo: Repository, result: ScanResult) -> Scan:
         commit_sha=result.commit_sha,
         branch=result.branch,
         workflow_run_id=result.workflow_run_id,
+        workflow_run_attempt=result.workflow_run_attempt,
         decision=result.decision.status,
         policy_version=result.decision.policy_version,
         reasons=result.decision.reasons,

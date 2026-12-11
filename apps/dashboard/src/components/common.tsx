@@ -1,10 +1,41 @@
 import type { ReactNode } from "react";
 import type { Async } from "../api";
-import type { Finding, Scan } from "../types";
+import type { Finding, Scan, WorkflowJobResult, WorkflowRun } from "../types";
 
 export const DecisionBadge = ({ decision }: { decision: "PASS" | "BLOCK" }) => (
   <span className={`badge ${decision}`}>{decision}</span>
 );
+
+export function workflowOutcome(run: WorkflowRun, scan?: Scan | null) {
+  if (
+    run.job_results.evaluate === "failure" &&
+    scan?.workflow_run_id === run.workflow_run_id &&
+    scan.workflow_run_attempt === run.run_attempt &&
+    scan.decision === "BLOCK"
+  ) {
+    return "BLOCKED";
+  }
+  if (run.conclusion === "failure") return "FAILED";
+  if (run.conclusion === "cancelled") return "CANCELLED";
+  return "PASS";
+}
+
+export function WorkflowOutcomeBadge({
+  run,
+  scan,
+}: {
+  run: WorkflowRun;
+  scan?: Scan | null;
+}) {
+  const outcome = workflowOutcome(run, scan);
+  const label = outcome === "BLOCKED" ? "Blocked by policy" : outcome;
+  return <span className={`workflow-outcome ${outcome.toLowerCase()}`}>{label}</span>;
+}
+
+export function JobResultBadge({ result }: { result: WorkflowJobResult | undefined }) {
+  if (!result) return <span className="muted">Not reported</span>;
+  return <span className={`job-result ${result}`}>{result}</span>;
+}
 
 export const shortSha = (sha: string | null) => (sha ? sha.slice(0, 7) : "n/a");
 export const when = (iso: string) => new Date(iso).toLocaleString();
@@ -51,8 +82,19 @@ export function FindingsTable({ findings }: { findings: Finding[] }) {
             </td>
             <td>
               <strong>{f.title}</strong>
-              <div className="muted"><code>{f.rule_id}</code>{f.package && <> · {f.package} {f.installed_version}{f.fixed_version && <> → {f.fixed_version}</>}</>}</div>
+              <div className="muted">
+                <span className="tag">{f.tool}</span> <code>{f.rule_id}</code>
+                {f.package && <> · {f.package} {f.installed_version}{f.fixed_version && <> → {f.fixed_version}</>}</>}
+              </div>
               {f.remediation && <div className="fix">Fix: {f.remediation}</div>}
+              <details className="finding-details">
+                <summary>More details</summary>
+                {f.description ? (
+                  <p>{f.description}</p>
+                ) : (
+                  <p className="muted">The scanner did not provide an additional description.</p>
+                )}
+              </details>
             </td>
             <td><code>{f.file_path ?? "-"}{f.start_line ? `:${f.start_line}` : ""}</code></td>
             <td><span className="tag">{f.category}</span></td>

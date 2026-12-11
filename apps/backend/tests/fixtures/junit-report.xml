@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+  <testsuite name="unit-tests" tests="2">
+    <testcase classname="sample.MathTests" name="test_add" time="0.012" />
+    <testcase classname="sample.MathTests" name="test_recovers_after_retry" time="0.031">
+      <flakyFailure message="temporary network issue" type="AssertionError">
+        expected a response on the first attempt
+      </flakyFailure>
+    </testcase>
+  </testsuite>
+  <testsuite name="api-tests" tests="1">
+    <testcase classname="sample.ApiTests" name="test_rejects_invalid_input" time="0.008">
+      <failure message="expected HTTP 400" type="AssertionError">
+        assert response.status_code == 400
+      </failure>
+    </testcase>
+  </testsuite>
+</testsuites>
