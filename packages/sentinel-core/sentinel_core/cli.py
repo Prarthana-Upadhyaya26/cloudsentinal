@@ -226,6 +226,24 @@ def cmd_upload_junit(args) -> int:
             timeout=30,
         )
         resp.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        try:
+            response_body = exc.response.json()
+        except ValueError:
+            response_body = None
+        detail = (
+            response_body.get("detail")
+            if isinstance(response_body, dict)
+            else None
+        )
+        if detail is None:
+            detail = exc.response.text.strip()
+        detail_text = str(detail)[:500]
+        print(
+            f"JUnit upload failed: HTTP {exc.response.status_code}: {detail_text}",
+            file=sys.stderr,
+        )
+        return 2
     except httpx.HTTPError as exc:
         print(f"JUnit upload failed: {exc}", file=sys.stderr)
         return 2

@@ -178,3 +178,42 @@ def test_upload_junit_rejects_timestamp_without_timezone(monkeypatch, capsys, tm
         == 2
     )
     assert "--started-at must include a timezone" in capsys.readouterr().err
+
+
+def test_upload_junit_shows_api_validation_detail(monkeypatch, capsys, tmp_path):
+    report = tmp_path / "report.xml"
+    report.write_text('<testsuite name="unit"><testcase name="passes" /></testsuite>')
+    monkeypatch.setenv("CS_API_KEY", "cs_private_test_key")
+
+    def fake_post(url, *, json, headers, timeout):
+        return httpx.Response(
+            422,
+            json={"detail": "JUnit XML report contains no testcases"},
+            request=httpx.Request("POST", url),
+        )
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+
+    assert (
+        main(
+            [
+                "upload-junit",
+                "--api",
+                "http://localhost:8000",
+                "--report",
+                str(report),
+                "--run-id",
+                "12345",
+                "--run-attempt",
+                "1",
+                "--started-at",
+                "2026-12-10T10:00:00Z",
+                "--completed-at",
+                "2026-12-10T10:01:00Z",
+            ]
+        )
+        == 2
+    )
+    output = capsys.readouterr()
+    assert "HTTP 422: JUnit XML report contains no testcases" in output.err
+    assert "cs_private_test_key" not in output.out + output.err
