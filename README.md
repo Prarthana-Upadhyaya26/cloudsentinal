@@ -103,7 +103,9 @@ npm test
 npm run test:junit
 ```
 
-The JUnit report is written to `reports/junit.xml`. These tests check normal `/health` and `/users` behavior; Semgrep and Trivy remain responsible for the separate security verdict. The vulnerable target's container runtime is unchanged.
+The JUnit report is written to `reports/junit.xml`. On trusted pushes and manual workflow runs, the self-hosted report job uploads this report to the same CloudSentinel repository as the scan, using the GitHub workflow run ID and attempt. This upload is best-effort and does not affect either gate. Pull requests do not upload to the local backend.
+
+These tests check normal `/health` and `/users` behavior; Semgrep and Trivy remain responsible for the separate security verdict. The vulnerable target's container runtime is unchanged. Test-history analytics require five distinct workflow run IDs; rerunning the same GitHub Actions run only increases its attempt and does not create another history observation. Six distinct runs are needed for five prior passing observations plus a latest run in the slowdown baseline.
 
 ## Kubernetes deploy
 

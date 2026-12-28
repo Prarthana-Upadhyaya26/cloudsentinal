@@ -64,12 +64,14 @@ def parse_junit_report(xml_report: str) -> list[ParsedTestCase]:
         raise TestReportError("JUnit XML root must be <testsuite> or <testsuites>")
 
     suites = [
-        element for element in root.iter() if _local_name(element.tag) == "testsuite"
+        element
+        for element in root.iter()
+        if _local_name(element.tag) == "testsuite"
+        or (
+            _local_name(element.tag) == "testsuites"
+            and any(_local_name(child.tag) == "testcase" for child in element)
+        )
     ]
-    if _local_name(root.tag) == "testsuites" and any(
-        _local_name(child.tag) == "testcase" for child in root
-    ):
-        suites.insert(0, root)
     identity_counts: Counter[str] = Counter()
     parsed: list[ParsedTestCase] = []
     for suite in suites:

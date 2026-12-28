@@ -26,7 +26,7 @@ async function startApp() {
   return `http://127.0.0.1:${server.address().port}`;
 }
 
-test("GET /health reports that the app is healthy", async () => {
+test("vulnerable-app GET /health reports that the app is healthy", async () => {
   const baseUrl = await startApp();
   const response = await fetch(`${baseUrl}/health`);
 
@@ -34,7 +34,7 @@ test("GET /health reports that the app is healthy", async () => {
   assert.deepEqual(await response.json(), { status: "ok" });
 });
 
-test("GET /users returns the matching user", async () => {
+test("vulnerable-app GET /users returns the matching user", async () => {
   const baseUrl = await startApp();
   const response = await fetch(`${baseUrl}/users?name=alice`);
   const users = await response.json();

@@ -192,12 +192,12 @@ def test_junit_report_upload_returns_normalized_tests_and_history(client, api_ke
 def test_node_native_junit_report_with_direct_testcases_is_ingested(client, api_key):
     payload = _test_report_payload(run_id="node-native")
     payload["junit_xml"] = (
-        "<testsuites>"
+        "<testsuites><testsuites>"
         '<testcase name="GET /health reports that the app is healthy" '
         'time="0.021873" classname="test" />'
         '<testcase name="GET /users returns the matching user" '
         'time="0.004463" classname="test" />'
-        "</testsuites>"
+        "</testsuites></testsuites>"
     )
 
     response = client.post(

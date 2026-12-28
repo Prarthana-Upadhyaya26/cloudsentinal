@@ -100,8 +100,14 @@ jobs:
 
   app-tests:
     runs-on: ubuntu-latest
+    outputs:
+      started_at: ${{ steps.capture-start-time.outputs.started_at }}
+      completed_at: ${{ steps.capture-completion-time.outputs.completed_at }}
     steps:
       - uses: actions/checkout@v4
+      - name: Capture app test start time
+        id: capture-start-time
+        run: echo "started_at=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -118,28 +124,67 @@ jobs:
           name: app-test-report-${{ env.TARGET }}
           path: targets/${{ env.TARGET }}/reports/junit.xml
           if-no-files-found: warn
+      - name: Capture app test completion time
+        id: capture-completion-time
+        if: always()
+        run: echo "completed_at=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
 
   # Runs on a self-hosted runner on your machine so it can reach the local backend.
   # Remove this job (or leave it) if the backend isn't running; failures never affect the gate.
   report:
-    needs: scan
+    needs: [scan, app-tests]
     if: always() && vars.CS_API_URL != '' && github.event_name != 'pull_request'
     runs-on: self-hosted
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - name: Download scanner reports
+        if: needs.scan.result == 'success'
+        id: download-scan-reports
+        uses: actions/download-artifact@v4
         with: { name: scan-reports, path: reports }
+      - name: Download target app JUnit report
+        if: needs.app-tests.result != 'cancelled'
+        id: download-app-test-report
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: app-test-report-${{ env.TARGET }}
+          path: app-test-reports
       - name: Create isolated x86_64 Python environment
         run: arch -x86_64 python3 -m venv "$RUNNER_TEMP/cloudsentinel-report-venv"
       - name: Install report dependencies
+        id: install-report-dependencies
         run: arch -x86_64 "$RUNNER_TEMP/cloudsentinel-report-venv/bin/python" -m pip install ./packages/sentinel-core
-      - run: |
+      - name: Upload scan results
+        if: steps.download-scan-reports.outcome == 'success' && steps.install-report-dependencies.outcome == 'success'
+        run: |
           arch -x86_64 "$RUNNER_TEMP/cloudsentinel-report-venv/bin/python" -m sentinel_core.cli upload --policy $POLICY --reports reports \
             --api ${{ vars.CS_API_URL }} --key ${{ secrets.CS_API_KEY }} \
             --repo ${{ github.repository }} --commit ${{ github.sha }} \
             --branch ${{ github.ref_name }} --run-id ${{ github.run_id }} \
             --run-attempt ${{ github.run_attempt }}
+      - name: Upload target app JUnit report
+        if: always() && steps.download-app-test-report.outcome == 'success' && steps.install-report-dependencies.outcome == 'success'
+        env:
+          CS_API_URL: ${{ vars.CS_API_URL }}
+          CS_API_KEY: ${{ secrets.CS_API_KEY }}
+          CS_RUN_STARTED_AT: ${{ needs.app-tests.outputs.started_at }}
+          CS_RUN_COMPLETED_AT: ${{ needs.app-tests.outputs.completed_at }}
+        run: |
+          if [ ! -s app-test-reports/junit.xml ]; then
+            echo "::warning::No target app JUnit report was produced; skipping test history upload."
+            exit 0
+          fi
+          arch -x86_64 "$RUNNER_TEMP/cloudsentinel-report-venv/bin/python" -m sentinel_core.cli upload-junit \
+            --api "$CS_API_URL" \
+            --report app-test-reports/junit.xml \
+            --run-id "$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --started-at "$CS_RUN_STARTED_AT" \
+            --completed-at "$CS_RUN_COMPLETED_AT" \
+            --commit "$GITHUB_SHA" \
+            --branch "$GITHUB_REF_NAME"
 
   # Deployment requires both independent gates: security policy and app tests.
   deploy:
