@@ -36,7 +36,8 @@ jobs:
         continue-on-error: true
         run: |
           mkdir -p reports
-          pytest packages/sentinel-core -q --junitxml=reports/core-tests.xml
+          pytest packages/sentinel-core -q -p sentinel_core.pytest_quarantine \
+            -m "not quarantine" --junitxml=reports/core-tests.xml
       - name: Store core JUnit report
         if: always()
         uses: actions/upload-artifact@v4
@@ -66,7 +67,8 @@ jobs:
         continue-on-error: true
         run: |
           mkdir -p reports
-          pytest apps/backend -q --junitxml=reports/backend-tests.xml
+          pytest apps/backend -q -p sentinel_core.pytest_quarantine \
+            -m "not quarantine" --junitxml=reports/backend-tests.xml
       - name: Store backend JUnit report
         if: always()
         uses: actions/upload-artifact@v4
@@ -79,8 +81,32 @@ jobs:
         if: steps.tests.outcome == 'failure'
         run: exit 1
 
+  quarantine-tests:
+    needs: test-run-metadata
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install ./packages/sentinel-core "./apps/backend[dev]"
+      - name: Run quarantined core tests
+        continue-on-error: true
+        run: bash scripts/run-quarantined-pytest.sh packages/sentinel-core reports/core-quarantine.xml
+      - name: Run quarantined backend tests
+        continue-on-error: true
+        run: bash scripts/run-quarantined-pytest.sh apps/backend reports/backend-quarantine.xml
+      - name: Store quarantined JUnit reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: junit-quarantine-tests
+          path: reports/*-quarantine.xml
+          if-no-files-found: warn
+          retention-days: 7
+
   upload-test-results:
-    needs: [test-run-metadata, core-tests, backend-tests]
+    needs: [test-run-metadata, core-tests, backend-tests, quarantine-tests]
     if: >-
       always() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
       vars.CS_API_URL != ''
@@ -107,6 +133,8 @@ jobs:
             --api "$CS_API_URL" \
             --report reports/core-tests.xml \
             --report reports/backend-tests.xml \
+            --report reports/core-quarantine.xml \
+            --report reports/backend-quarantine.xml \
             --run-id "${{ github.run_id }}" \
             --run-attempt "${{ github.run_attempt }}" \
             --started-at "$CS_STARTED_AT" \

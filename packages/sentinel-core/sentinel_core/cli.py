@@ -119,8 +119,8 @@ def cmd_upload_workflow(_args) -> int:
             timezone.utc
         ).isoformat()
         job_results = {
-            name: required_env(f"CS_JOB_{name.upper()}")
-            for name in ("scan", "evaluate", "deploy")
+            name: required_env(f"CS_JOB_{name.upper().replace('-', '_')}")
+            for name in ("scan", "evaluate", "app-tests", "deploy")
         }
     except ValueError as e:
         print(str(e), file=sys.stderr)

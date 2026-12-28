@@ -140,6 +140,7 @@ class TestCaseResultOut(ORM):
     name: str
     test_identity: str
     status: Literal["passed", "failure", "error", "skipped"]
+    quarantined: bool
     duration_seconds: float
     retry_count: int
     failure_type: str | None
@@ -327,6 +328,7 @@ class TestHistoryObservationOut(BaseModel):
     branch: str | None
     completed_at: datetime
     status: Literal["passed", "failure", "error", "skipped"]
+    quarantined: bool
     duration_seconds: float
     retry_count: int
     failure_type: str | None

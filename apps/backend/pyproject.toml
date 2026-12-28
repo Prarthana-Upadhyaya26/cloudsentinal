@@ -24,3 +24,4 @@ include = ["app*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["quarantine: run this known-flaky test outside the blocking CI lane"]

@@ -26,6 +26,7 @@ class ParsedTestCase:
     name: str
     test_identity: str
     status: str
+    quarantined: bool
     duration_seconds: float
     retry_count: int
     failure_type: str | None
@@ -65,6 +66,10 @@ def parse_junit_report(xml_report: str) -> list[ParsedTestCase]:
     suites = [
         element for element in root.iter() if _local_name(element.tag) == "testsuite"
     ]
+    if _local_name(root.tag) == "testsuites" and any(
+        _local_name(child.tag) == "testcase" for child in root
+    ):
+        suites.insert(0, root)
     identity_counts: Counter[str] = Counter()
     parsed: list[ParsedTestCase] = []
     for suite in suites:
@@ -86,6 +91,14 @@ def parse_junit_report(xml_report: str) -> list[ParsedTestCase]:
             failure_nodes = [node for node, tag in children if tag in FAILURE_TAGS]
             retry_nodes = [node for node, tag in children if tag in RETRY_TAGS]
             is_skipped = any(tag == "skipped" for _, tag in children)
+            is_quarantined = any(
+                _local_name(property_node.tag) == "property"
+                and property_node.attrib.get("name") == "cloudsentinel.quarantined"
+                and property_node.attrib.get("value", "").lower() == "true"
+                for properties_node, tag in children
+                if tag == "properties"
+                for property_node in properties_node
+            )
             if failure_nodes:
                 status = (
                     "error"
@@ -108,14 +121,12 @@ def parse_junit_report(xml_report: str) -> list[ParsedTestCase]:
                 if detail_nodes
                 else None
             )
-            failure_details = (
-                "\n\n".join(
-                    text.strip()
-                    for node in detail_nodes
-                    if (text := "".join(node.itertext()).strip())
-                )
-                or None
-            )
+            detail_texts = [
+                text
+                for node in detail_nodes
+                if (text := "".join(node.itertext()).strip())
+            ]
+            failure_details = "\n\n".join(detail_texts) or None
             parsed.append(
                 ParsedTestCase(
                     suite_name=suite_name,
@@ -123,6 +134,7 @@ def parse_junit_report(xml_report: str) -> list[ParsedTestCase]:
                     name=name,
                     test_identity=test_identity,
                     status=status,
+                    quarantined=is_quarantined,
                     duration_seconds=_parse_duration(testcase.attrib.get("time")),
                     retry_count=len(retry_nodes),
                     failure_type=failure_type,
@@ -179,6 +191,7 @@ def ingest_test_run(
             name=test_case.name,
             test_identity=test_case.test_identity,
             status=test_case.status,
+            quarantined=test_case.quarantined,
             duration_seconds=test_case.duration_seconds,
             retry_count=test_case.retry_count,
             failure_type=test_case.failure_type,

@@ -67,6 +67,7 @@ def test_workflow_status_is_separate_and_idempotent(client, api_key, vulnerable_
         "job_results": {
             "scan": "success",
             "evaluate": "failure",
+            "app-tests": "success",
             "report": "success",
             "deploy": "skipped",
         },
@@ -85,6 +86,7 @@ def test_workflow_status_is_separate_and_idempotent(client, api_key, vulnerable_
     workflow_payload["job_results"] = {
         "scan": "success",
         "evaluate": "success",
+        "app-tests": "success",
         "report": "failure",
         "deploy": "success",
     }
@@ -95,6 +97,33 @@ def test_workflow_status_is_separate_and_idempotent(client, api_key, vulnerable_
     assert updated.json()["id"] == uploaded.json()["id"]
     assert updated.json()["conclusion"] == "success"
     assert len(client.get(f"/api/v1/repositories/{repo['id']}/workflow-runs").json()) == 1
+
+
+def test_app_test_failure_fails_workflow_even_when_deploy_is_skipped(client, api_key):
+    payload = {
+        "workflow_run_id": "app-test-failure",
+        "run_attempt": 1,
+        "workflow_name": "security-pipeline",
+        "event_name": "push",
+        "run_url": "https://github.com/org/demo/actions/runs/54321",
+        "started_at": "2026-12-10T10:00:00Z",
+        "job_results": {
+            "scan": "success",
+            "evaluate": "success",
+            "app-tests": "failure",
+            "deploy": "skipped",
+        },
+    }
+
+    response = client.post(
+        "/api/v1/workflow-runs",
+        json=payload,
+        headers=H(api_key),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["conclusion"] == "failure"
+    assert response.json()["job_results"]["app-tests"] == "failure"
 
 
 def test_workflow_status_requires_repository_key_and_gate_jobs(client, api_key):
@@ -160,11 +189,67 @@ def test_junit_report_upload_returns_normalized_tests_and_history(client, api_ke
     assert len(detail.json()["tests"]) == 3
 
 
+def test_node_native_junit_report_with_direct_testcases_is_ingested(client, api_key):
+    payload = _test_report_payload(run_id="node-native")
+    payload["junit_xml"] = (
+        "<testsuites>"
+        '<testcase name="GET /health reports that the app is healthy" '
+        'time="0.021873" classname="test" />'
+        '<testcase name="GET /users returns the matching user" '
+        'time="0.004463" classname="test" />'
+        "</testsuites>"
+    )
+
+    response = client.post(
+        "/api/v1/test-runs",
+        json=payload,
+        headers=H(api_key),
+    )
+
+    assert response.status_code == 200
+    run = response.json()
+    assert run["test_count"] == 2
+    assert {test["name"] for test in run["tests"]} == {
+        "GET /health reports that the app is healthy",
+        "GET /users returns the matching user",
+    }
+
+
 def test_junit_report_requires_repository_api_key(client):
     assert (
         client.post("/api/v1/test-runs", json=_test_report_payload()).status_code
         == 401
     )
+
+
+def test_junit_quarantine_property_is_persisted_and_returned_in_history(
+    client, api_key
+):
+    payload = _test_report_payload()
+    payload["junit_xml"] = (
+        '<testsuite name="unit">'
+        '<testcase classname="sample.Tests" name="flaky" time="0.5">'
+        '<properties><property name="cloudsentinel.quarantined" value="true" />'
+        "</properties>"
+        '<failure message="temporary outage" type="AssertionError">retry later</failure>'
+        "</testcase>"
+        "</testsuite>"
+    )
+    response = client.post(
+        "/api/v1/test-runs",
+        json=payload,
+        headers=H(api_key),
+    )
+
+    assert response.status_code == 200
+    test_case = response.json()["tests"][0]
+    assert test_case["quarantined"] is True
+    history = client.get(
+        "/api/v1/repositories/1/test-history",
+        params={"test_identity": "unit::sample.Tests::flaky"},
+    )
+    assert history.status_code == 200
+    assert history.json()["observations"][0]["quarantined"] is True
 
 
 def test_junit_report_rejects_malformed_and_empty_reports(client, api_key):

@@ -98,6 +98,27 @@ jobs:
           echo "### CloudSentinel decision" >> $GITHUB_STEP_SUMMARY
           python -c "import json;d=json.load(open('reports/result.json'))['decision'];print('**'+d['status']+'**', d['counts'])" >> $GITHUB_STEP_SUMMARY || true
 
+  app-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install target app dependencies
+        run: npm ci
+        working-directory: targets/${{ env.TARGET }}
+      - name: Run target app tests and produce JUnit
+        run: npm run test:junit
+        working-directory: targets/${{ env.TARGET }}
+      - name: Preserve target app JUnit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-test-report-${{ env.TARGET }}
+          path: targets/${{ env.TARGET }}/reports/junit.xml
+          if-no-files-found: warn
+
   # Runs on a self-hosted runner on your machine so it can reach the local backend.
   # Remove this job (or leave it) if the backend isn't running; failures never affect the gate.
   report:
@@ -120,9 +141,9 @@ jobs:
             --branch ${{ github.ref_name }} --run-id ${{ github.run_id }} \
             --run-attempt ${{ github.run_attempt }}
 
-  # The gate: needs: evaluate means this never runs when the policy blocks.
+  # Deployment requires both independent gates: security policy and app tests.
   deploy:
-    needs: evaluate
+    needs: [evaluate, app-tests]
     if: github.event_name != 'pull_request'
     runs-on: self-hosted   # your machine, with Docker Desktop Kubernetes enabled
     steps:
@@ -139,7 +160,7 @@ jobs:
           kubectl rollout status "deployment/$TARGET" --timeout=120s
 
   report-status:
-    needs: [scan, evaluate, report, deploy]
+    needs: [scan, evaluate, app-tests, report, deploy]
     if: always() && vars.CS_API_URL != '' && github.event_name != 'pull_request'
     runs-on: self-hosted
     continue-on-error: true
@@ -164,5 +185,6 @@ jobs:
           CS_RUN_STARTED_AT: ${{ needs.scan.outputs.started_at }}
           CS_JOB_SCAN: ${{ needs.scan.result }}
           CS_JOB_EVALUATE: ${{ needs.evaluate.result }}
+          CS_JOB_APP_TESTS: ${{ needs.app-tests.result }}
           CS_JOB_DEPLOY: ${{ needs.deploy.result }}
         run: arch -x86_64 "$RUNNER_TEMP/cloudsentinel-workflow-venv/bin/python" -m sentinel_core.cli upload-workflow

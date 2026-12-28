@@ -14,8 +14,67 @@ import { TrendChart } from "../components/TrendChart";
 const WORKFLOW_STAGES = [
   ["scan", "Scan"],
   ["evaluate", "Policy evaluation"],
+  ["app-tests", "Application tests"],
   ["deploy", "Deployment"],
 ] as const;
+
+function RepositoryTestHealth({ repoId }: { repoId: number }) {
+  const state = useAsync(() => api.testAnalytics(repoId), [repoId]);
+  const analytics = state.data;
+  const latestRun = analytics?.pass_fail.points[analytics.pass_fail.points.length - 1];
+
+  return (
+    <section className="repo-test-health">
+      <div className="repo-test-health-heading">
+        <strong>Test health</strong>
+        <Link to={`/repos/${repoId}/test-stability`} className="action-link">
+          View analytics →
+        </Link>
+      </div>
+      {state.error ? (
+        <p className="error">Could not load test health: {state.error}</p>
+      ) : state.loading && !analytics ? (
+        <p className="muted">Loading test health…</p>
+      ) : !analytics || !latestRun ? (
+        <p className="muted">No JUnit test runs uploaded yet.</p>
+      ) : (
+        <>
+          <div className="repo-test-health-latest">
+            <span className="muted">
+              Latest run: {latestRun.run_id} · attempt {latestRun.run_attempt}
+            </span>
+            <span
+              className={`test-result ${
+                latestRun.failed_count > 0
+                  ? "failure"
+                  : latestRun.passed_count > 0
+                    ? "passed"
+                    : "skipped"
+              }`}
+            >
+              {latestRun.failed_count > 0
+                ? "Failed"
+                : latestRun.passed_count > 0
+                  ? "Passed"
+                  : "No tests executed"}
+            </span>
+          </div>
+          <p className="repo-test-health-counts">
+            {latestRun.passed_count} passed · {latestRun.failed_count} failed ·{" "}
+            {latestRun.skipped_count} skipped
+            {latestRun.pass_rate_percent !== null &&
+              ` · ${latestRun.pass_rate_percent.toFixed(1)}% pass rate`}
+          </p>
+          <p className="muted">
+            {analytics.flaky.status === "ready"
+              ? `${analytics.flaky.candidate_count} flaky candidate${analytics.flaky.candidate_count === 1 ? "" : "s"}`
+              : `Flaky analysis needs ${analytics.flaky.history_window.minimum_runs} distinct runs (${analytics.flaky.history_window.observed_runs} available).`}
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
 
 export default function Overview() {
   const repos = useAsync(api.repositories, []);
@@ -103,6 +162,7 @@ export default function Overview() {
                             </a>
                           </section>
                         )}
+                        <RepositoryTestHealth repoId={repo.id} />
                         {repo.latest_scan ? (
                           <>
                             <div className="repo-scan-meta">

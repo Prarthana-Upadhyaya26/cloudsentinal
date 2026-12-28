@@ -19,12 +19,12 @@ from ..models import (
 from ..security import generate_api_key, hash_key
 from ..services.diff_service import compare_scans
 from ..services.ingest_service import ingest_scan
-from ..services.test_analytics_service import (
+from ..services.analytics_service import (
     TestHistoryNotFoundError,
     build_test_analytics,
     build_test_history,
 )
-from ..services.test_report_service import TestReportError, ingest_test_run
+from ..services.report_service import TestReportError, ingest_test_run
 from ..services.workflow_service import ingest_workflow_run
 
 router = APIRouter(prefix="/api/v1")

@@ -18,6 +18,7 @@ def _set_workflow_environment(monkeypatch):
         "CS_RUN_STARTED_AT": "2026-12-10T10:00:00Z",
         "CS_JOB_SCAN": "success",
         "CS_JOB_EVALUATE": "failure",
+        "CS_JOB_APP_TESTS": "success",
         "CS_JOB_DEPLOY": "skipped",
     }
     for name, value in values.items():
@@ -49,6 +50,7 @@ def test_upload_workflow_posts_status_without_printing_key(monkeypatch, capsys):
     assert request_data["payload"]["job_results"] == {
         "scan": "success",
         "evaluate": "failure",
+        "app-tests": "success",
         "deploy": "skipped",
     }
     assert values["CS_API_KEY"] not in capsys.readouterr().out

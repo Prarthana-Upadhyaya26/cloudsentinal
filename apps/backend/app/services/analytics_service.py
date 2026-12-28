@@ -646,6 +646,7 @@ def build_test_history(
                 branch=run.branch,
                 completed_at=run.completed_at,
                 status=_outcome_status(test.status),
+                quarantined=test.quarantined,
                 duration_seconds=test.duration_seconds,
                 retry_count=test.retry_count,
                 failure_type=test.failure_type,

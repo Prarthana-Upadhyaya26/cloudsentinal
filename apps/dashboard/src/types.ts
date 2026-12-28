@@ -185,6 +185,7 @@ export interface TestHistoryObservation {
   branch: string | null;
   completed_at: string;
   status: "passed" | "failure" | "error" | "skipped";
+  quarantined: boolean;
   duration_seconds: number;
   retry_count: number;
   failure_type: string | null;

@@ -80,6 +80,7 @@ export default function History() {
                           <th>Outcome</th>
                           <th>Scan</th>
                           <th>Policy evaluation</th>
+                          <th>Application tests</th>
                           <th>Deploy</th>
                           <th>Commit</th>
                           <th>Completed</th>
@@ -109,6 +110,7 @@ export default function History() {
                                   <JobResultBadge result={run.job_results.evaluate} />
                                 )}
                               </td>
+                              <td><JobResultBadge result={run.job_results["app-tests"]} /></td>
                               <td><JobResultBadge result={run.job_results.deploy} /></td>
                               <td><code>{shortSha(run.commit_sha)}</code></td>
                               <td className="muted">{when(run.completed_at)}</td>

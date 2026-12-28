@@ -6,11 +6,11 @@ from sqlalchemy.orm import Session
 from .. import schemas
 from ..models import Repository, WorkflowRun, utcnow
 
-GATE_JOBS = ("scan", "evaluate", "deploy")
+GATE_JOBS = ("scan", "evaluate", "app-tests", "deploy")
 
 
 def workflow_conclusion(job_results: dict[str, str]) -> str:
-    gate_results = [job_results[job] for job in GATE_JOBS]
+    gate_results = [job_results[job] for job in GATE_JOBS if job in job_results]
     if "failure" in gate_results:
         return "failure"
     if "cancelled" in gate_results:

@@ -4,7 +4,9 @@
   "private": true,
   "main": "src/server.js",
   "scripts": {
-    "start": "node src/server.js"
+    "start": "node src/server.js",
+    "test": "node --test",
+    "test:junit": "mkdir -p reports && node --test --test-reporter=junit --test-reporter-destination=reports/junit.xml"
   },
   "dependencies": {
     "express": "^4.21.2",

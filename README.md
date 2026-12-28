@@ -77,6 +77,34 @@ The API limits the combined XML to 5 MB. If a GitHub-hosted uploader is preferre
 
 The dashboard's **Test stability analytics** view presents the same run trends, candidates, baselines, normalized failure groups, and evidence for each signal.
 
+### Reviewed pytest quarantine
+
+The CI policy is review-first: analytics can flag a flaky candidate, but it never automatically removes a test from the blocking gate. A maintainer can add `@pytest.mark.quarantine` to a confirmed flaky pytest test. `platform-ci` then excludes marked tests from the blocking core/backend test steps and runs them in a separate non-blocking quarantine job. Both lanes still publish JUnit results; the quarantine marker is retained in the test-case record and shown in test-history drilldown. Unmarked tests continue to block CI on failure. A test remains quarantined until its marker is removed, so review the quarantine list regularly and move fixed tests back into the blocking lane.
+
+The pytest marker and JUnit metadata plugin are provided by `sentinel-core`. CI loads it with `-p sentinel_core.pytest_quarantine`. The plugin writes `cloudsentinel.quarantined=true` into JUnit properties for marked cases. This workflow currently covers pytest; Robot Framework and other test runners need an equivalent way to emit that property before their results can be labeled in CloudSentinel.
+
+```python
+import pytest
+
+
+@pytest.mark.quarantine
+def test_known_intermittent_behavior():
+    ...
+```
+
+### Express target tests
+
+Run either target's Express smoke tests with Node 22 (from the repository root):
+
+```bash
+cd targets/secure-app # or targets/vulnerable-app
+npm ci
+npm test
+npm run test:junit
+```
+
+The JUnit report is written to `reports/junit.xml`. These tests check normal `/health` and `/users` behavior; Semgrep and Trivy remain responsible for the separate security verdict. The vulnerable target's container runtime is unchanged.
+
 ## Kubernetes deploy
 
 The Helm chart deploys either test target to a local cluster using an image already built by the workflow:
@@ -104,8 +132,7 @@ See [docs/test-report.md](docs/test-report.md) for verified results and [docs/de
 
 ## Pipeline
 
-`scan` (Semgrep, Trivy fs/image/config) -> `evaluate` (policy gate, exit 1 = BLOCK) -> `deploy` (`needs: evaluate`, self-hosted runner, Helm to Docker Desktop Kubernetes).
-`report` uploads scan results to the backend and never affects the gate. `report-status` separately records scan, evaluate, and deploy job outcomes after the workflow finishes. It is best-effort, uses the self-hosted runner only for trusted push/manual runs, and never affects the security gate. A policy BLOCK remains a scan decision; scanner or deployment errors appear as CI failures.
+`scan` (Semgrep, Trivy fs/image/config) and `app-tests` (Node 22 Express tests with a JUnit artifact) run independently. `evaluate` applies the security policy; `deploy` requires both `evaluate` and `app-tests` to succeed. A policy BLOCK remains a security decision, while a test failure remains a separate app-quality failure. `report` uploads scan results to the backend and never affects either gate. `report-status` separately records scan, evaluate, app-test, and deploy job outcomes after the workflow finishes. It is best-effort, uses the self-hosted runner only for trusted push/manual runs, and never changes the gate result.
 
 ## Self-hosted runner (for local Kubernetes deploy)
 

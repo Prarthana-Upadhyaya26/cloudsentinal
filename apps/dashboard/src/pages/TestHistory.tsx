@@ -75,7 +75,7 @@ function TestHistoryContent({ history }: { history: TestHistoryData }) {
                 <thead>
                   <tr>
                     <th>Run</th><th>Completed</th><th>Commit</th><th>Status</th>
-                    <th>Duration</th><th>Retries</th><th>Failure</th>
+                    <th>Lane</th><th>Duration</th><th>Retries</th><th>Failure</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -88,6 +88,13 @@ function TestHistoryContent({ history }: { history: TestHistoryData }) {
                         <span className={`test-result ${observation.status}`}>
                           {observation.status}
                         </span>
+                      </td>
+                      <td>
+                        {observation.quarantined ? (
+                          <span className="tag">Quarantined</span>
+                        ) : (
+                          <span className="muted">Blocking</span>
+                        )}
                       </td>
                       <td>{observation.duration_seconds.toFixed(3)}s</td>
                       <td>{observation.retry_count}</td>
